@@ -11,7 +11,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
@@ -83,6 +82,7 @@
       display: block;
     }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="font-sans selection:bg-indigo-500/30 selection:text-white">
   <div class="ambient-glow"></div>
@@ -331,4 +331,545 @@
           <p class="text-xs text-zinc-400">Click any item to load it back into the Studio.</p>
         </div>
         <button onclick="closeLibrary()" class="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white">
-          <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L1
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="library-list" class="mt-4 flex-1 space-y-3 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="pointer-events-none fixed right-4 bottom-5 z-50 translate-y-4 rounded-xl border border-white/12 bg-[#111422]/95 px-4 py-2.5 text-xs font-medium text-white opacity-0 shadow-2xl backdrop-blur-lg transition-all duration-200"></div>
+
+  <script>
+    // =========================================================
+    // 1. SUPABASE CONFIGURATION
+    // =========================================================
+    const SUPABASE_URL = 'https://ipwfetthikvwnxttppgf.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_imj7ilAGw6ydwkz1oA549w_-MFbI_44';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+    // =========================================================
+    // 2. APP STATE
+    // =========================================================
+    let currentUser = null;
+    let authMode = 'signin';
+    let selectedTone = 'Editorial';
+    let activeTab = 'hooks';
+    let currentOutput = null;
+    let currentSlideIdx = 0;
+    let savedItems = [];
+
+    const SAMPLES = {
+      launch: "We spent six months simplifying client onboarding from 14 scattered emails down to a single 3-minute link. The biggest surprise wasn't faster setup—it was that churn in the first 30 days dropped by 42% because customers hit their first win on day one.",
+      founder: "Most early-stage builders spend weeks polishing features nobody asked for while avoiding ten direct conversations with real users. Shipping a small, focused version in week one teaches you more than three months of private planning.",
+      tech: "Moving static assets to edge networks and keeping client JavaScript lightweight cuts Time to Interactive under 800ms on mobile connections. Speed isn't just a technical metric—it directly compounds conversion and search visibility."
+    };
+
+    // =========================================================
+    // 3. AUTHENTICATION (SUPABASE)
+    // =========================================================
+    function openAuthModal(mode = 'signin') {
+      authMode = mode;
+      updateAuthModalUI();
+      const modal = document.getElementById('auth-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      clearAuthMessage();
+    }
+
+    function closeAuthModal() {
+      const modal = document.getElementById('auth-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function toggleAuthMode() {
+      authMode = authMode === 'signin' ? 'signup' : 'signin';
+      updateAuthModalUI();
+      clearAuthMessage();
+    }
+
+    function updateAuthModalUI() {
+      const isSignIn = authMode === 'signin';
+      document.getElementById('auth-title').textContent = isSignIn ? 'Sign in to VibeCut' : 'Create your account';
+      document.getElementById('auth-subtitle').textContent = isSignIn
+        ? 'Access your saved content library across devices.'
+        : 'Start saving and organizing your generated assets.';
+      document.getElementById('auth-submit-btn').textContent = isSignIn ? 'Sign In' : 'Create Account';
+      document.getElementById('auth-switch-label').textContent = isSignIn ? 'New to VibeCut?' : 'Already have an account?';
+      document.getElementById('auth-switch-btn').textContent = isSignIn ? 'Create an account' : 'Sign in';
+    }
+
+    function showAuthMessage(text, isError = true) {
+      const el = document.getElementById('auth-message');
+      el.textContent = text;
+      el.className = isError
+        ? 'rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200'
+        : 'rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200';
+      el.classList.remove('hidden');
+    }
+
+    function clearAuthMessage() {
+      document.getElementById('auth-message').classList.add('hidden');
+    }
+
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      clearAuthMessage();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      const btn = document.getElementById('auth-submit-btn');
+      btn.disabled = true;
+      btn.textContent = authMode === 'signin' ? 'Signing in...' : 'Creating account...';
+
+      try {
+        if (authMode === 'signup') {
+          const { data, error } = await sb.auth.signUp({ email, password });
+          if (error) {
+            showAuthMessage(error.message, true);
+          } else if (data.session) {
+            closeAuthModal();
+            showToast('Account created and signed in.');
+          } else {
+            showAuthMessage('Account created! Check your email to confirm, or disable "Confirm email" in Supabase Auth settings.', false);
+          }
+        } else {
+          const { error } = await sb.auth.signInWithPassword({ email, password });
+          if (error) {
+            showAuthMessage(error.message, true);
+          } else {
+            closeAuthModal();
+            showToast('Signed in successfully.');
+          }
+        }
+      } catch (err) {
+        showAuthMessage('Connection error. Please try again.', true);
+      } finally {
+        btn.disabled = false;
+        updateAuthModalUI();
+      }
+    }
+
+    async function handleSignOut() {
+      await sb.auth.signOut();
+      showToast('Signed out.');
+    }
+
+    function syncAuthUI(user) {
+      currentUser = user;
+      const authBtn = document.getElementById('auth-open-btn');
+      const userPill = document.getElementById('user-pill');
+      const libraryBtn = document.getElementById('library-btn');
+      const heroSignup = document.getElementById('hero-signup-btn');
+
+      if (user) {
+        authBtn.classList.add('hidden');
+        heroSignup.classList.add('hidden');
+        userPill.classList.remove('hidden');
+        userPill.classList.add('flex');
+        libraryBtn.classList.remove('hidden');
+        libraryBtn.classList.add('inline-flex');
+        document.getElementById('user-email-display').textContent = user.email;
+        loadSavedLibrary();
+      } else {
+        authBtn.classList.remove('hidden');
+        heroSignup.classList.remove('hidden');
+        userPill.classList.add('hidden');
+        userPill.classList.remove('flex');
+        libraryBtn.classList.add('hidden');
+        libraryBtn.classList.remove('inline-flex');
+        savedItems = [];
+        renderLibrary();
+      }
+    }
+
+    sb.auth.onAuthStateChange((_event, session) => {
+      syncAuthUI(session ? session.user : null);
+    });
+
+    // =========================================================
+    // 4. SAVED LIBRARY (SUPABASE DB WITH LOCAL FALLBACK)
+    // =========================================================
+    function getLocalKey() {
+      return currentUser ? `vibecut_saved_${currentUser.id}` : 'vibecut_saved_guest';
+    }
+
+    async function loadSavedLibrary() {
+      if (!currentUser) return;
+      const { data, error } = await sb
+        .from('saved_items')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        savedItems = data;
+      } else {
+        savedItems = JSON.parse(localStorage.getItem(getLocalKey()) || '[]');
+      }
+      renderLibrary();
+    }
+
+    async function saveCurrentOutput() {
+      if (!currentOutput) return;
+      if (!currentUser) {
+        openAuthModal('signin');
+        showToast('Sign in to save items to your library.');
+        return;
+      }
+
+      const title = currentOutput.source.slice(0, 62) + (currentOutput.source.length > 62 ? '…' : '');
+      const payload = {
+        user_id: currentUser.id,
+        title,
+        tone: currentOutput.tone,
+        content: currentOutput
+      };
+
+      const { data, error } = await sb.from('saved_items').insert([payload]).select();
+
+      if (!error && data && data[0]) {
+        savedItems.unshift(data[0]);
+        renderLibrary();
+        showToast('Saved to your cloud library.');
+      } else {
+        const localItem = { id: 'local_' + Date.now(), ...payload, created_at: new Date().toISOString() };
+        savedItems.unshift(localItem);
+        localStorage.setItem(getLocalKey(), JSON.stringify(savedItems));
+        renderLibrary();
+        showToast('Saved to library (local backup active).');
+      }
+    }
+
+    async function deleteSavedItem(id, event) {
+      event.stopPropagation();
+      if (!String(id).startsWith('local_')) {
+        await sb.from('saved_items').delete().eq('id', id);
+      }
+      savedItems = savedItems.filter(item => String(item.id) !== String(id));
+      localStorage.setItem(getLocalKey(), JSON.stringify(savedItems));
+      renderLibrary();
+      showToast('Removed from library.');
+    }
+
+    function openLibrary() {
+      const drawer = document.getElementById('library-drawer');
+      drawer.classList.remove('hidden');
+      drawer.classList.add('flex');
+      renderLibrary();
+    }
+
+    function closeLibrary() {
+      const drawer = document.getElementById('library-drawer');
+      drawer.classList.add('hidden');
+      drawer.classList.remove('flex');
+    }
+
+    function renderLibrary() {
+      document.getElementById('library-count').textContent = savedItems.length;
+      const list = document.getElementById('library-list');
+      if (!savedItems.length) {
+        list.innerHTML = '<div class="rounded-2xl border border-white/[0.07] bg-white/[0.02] p-6 text-center text-xs text-zinc-500">No saved items yet. Generate assets in the Studio and click Save.</div>';
+        return;
+      }
+
+      list.innerHTML = savedItems.map(item => `
+        <div onclick="loadFromLibrary('${item.id}')" class="glass-card cursor-pointer rounded-2xl p-4">
+          <div class="flex items-start justify-between gap-3">
+            <span class="rounded-md bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300">${escapeHtml(item.tone || 'Editorial')}</span>
+            <button onclick="deleteSavedItem('${item.id}', event)" class="text-xs text-zinc-500 transition hover:text-red-400">Delete</button>
+          </div>
+          <p class="mt-2.5 text-sm font-medium text-zinc-100">${escapeHtml(item.title)}</p>
+          <p class="mt-1 text-[11px] text-zinc-500">${new Date(item.created_at).toLocaleDateString()}</p>
+        </div>
+      `).join('');
+    }
+
+    function loadFromLibrary(id) {
+      const item = savedItems.find(x => String(x.id) === String(id));
+      if (!item || !item.content) return;
+      currentOutput = item.content;
+      document.getElementById('source-input').value = currentOutput.source || '';
+      updateCharCount();
+      setTone(currentOutput.tone || 'Editorial');
+      renderOutput();
+      closeLibrary();
+      showToast('Loaded from library.');
+    }
+
+    // =========================================================
+    // 5. STUDIO CONTENT ENGINE
+    // =========================================================
+    const sourceInput = document.getElementById('source-input');
+    sourceInput.addEventListener('input', updateCharCount);
+
+    function updateCharCount() {
+      document.getElementById('char-count').textContent = `${sourceInput.value.length} characters`;
+    }
+
+    function loadSample(key) {
+      sourceInput.value = SAMPLES[key];
+      updateCharCount();
+    }
+
+    function setTone(tone) {
+      selectedTone = tone;
+      document.querySelectorAll('.tone-btn').forEach(btn => {
+        const active = btn.dataset.tone === tone;
+        btn.classList.toggle('tab-active', active);
+        btn.classList.toggle('text-zinc-400', !active);
+      });
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.out-tab').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.classList.toggle('tab-active', active);
+        btn.classList.toggle('text-zinc-400', !active);
+      });
+      if (!currentOutput) return;
+      document.getElementById('panel-hooks').classList.toggle('hidden', tab !== 'hooks');
+      document.getElementById('panel-carousel').classList.toggle('hidden', tab !== 'carousel');
+      document.getElementById('panel-caption').classList.toggle('hidden', tab !== 'caption');
+    }
+
+    function generateContent() {
+      const text = sourceInput.value.trim();
+      if (text.length < 15) {
+        showToast('Paste a bit more text (or tap an Example above).');
+        return;
+      }
+
+      const btn = document.getElementById('generate-btn');
+      const btnText = document.getElementById('generate-btn-text');
+      btn.disabled = true;
+      btnText.textContent = 'Generating...';
+
+      setTimeout(() => {
+        const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+        const lead = sentences[0] || text;
+        const detail = sentences[1] || text;
+        const corePhrase = lead.replace(/[.!?]+$/, '');
+
+        const toneMap = {
+          Editorial: {
+            h1: `The quiet shift most teams overlook: ${corePhrase.charAt(0).toLowerCase() + corePhrase.slice(1)}.`,
+            h2: `Why execution beats complexity—and what changes when you simplify the first step.`,
+            h3: `A practical breakdown of how small operational improvements compound over 30 days.`,
+            closing: `Clarity scales better than volume. Save this framework for your next sprint.`
+          },
+          Analytical: {
+            h1: `Data point worth studying: ${corePhrase}.`,
+            h2: `Breaking down the bottleneck behind early drop-off—and the exact lever that fixes it.`,
+            h3: `Three measurable takeaways from streamlining your core workflow.`,
+            closing: `Which step in your current workflow creates the most friction?`
+          },
+          Conversational: {
+            h1: `Honest lesson we learned the hard way: ${corePhrase.charAt(0).toLowerCase() + corePhrase.slice(1)}.`,
+            h2: `If you're overcomplicating your launch right now, read this before building another feature.`,
+            h3: `Here is the exact mindset shift that saved us months of wasted effort.`,
+            closing: `Have you seen this happen in your own projects? Drop your take below.`
+          }
+        };
+
+        const t = toneMap[selectedTone] || toneMap.Editorial;
+
+        currentOutput = {
+          source: text,
+          tone: selectedTone,
+          hooks: [
+            { label: 'Primary Angle', score: '96/100', text: t.h1 },
+            { label: 'Contrarian Take', score: '92/100', text: t.h2 },
+            { label: 'Actionable Lead', score: '89/100', text: t.h3 }
+          ],
+          slides: [
+            { title: '01 · The Core Insight', body: lead },
+            { title: '02 · Why It Matters', body: detail },
+            { title: '03 · The Common Mistake', body: 'Teams often add extra layers instead of removing friction from the very first user interaction.' },
+            { title: '04 · The Practical Shift', body: 'Focus on one repeatable outcome, measure the first-week experience, and cut every unnecessary step.' },
+            { title: '05 · Key Takeaway', body: t.closing }
+          ],
+          caption: `${t.h1}\n\n${detail}\n\nKey takeaway:\n• Focus on the first win, not feature count\n• Remove friction before scaling distribution\n• Iterate directly from real user feedback\n\n${t.closing}`
+        };
+
+        currentSlideIdx = 0;
+        renderOutput();
+        btn.disabled = false;
+        btnText.textContent = 'Generate Assets';
+      }, 450);
+    }
+
+    function renderOutput() {
+      if (!currentOutput) return;
+      document.getElementById('output-empty').classList.add('hidden');
+      document.getElementById('save-btn').disabled = false;
+
+      // Hooks
+      document.getElementById('panel-hooks').innerHTML = currentOutput.hooks.map((h, i) => `
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-indigo-300">${escapeHtml(h.label)} · ${escapeHtml(h.score)}</span>
+            <button onclick="copyText(currentOutput.hooks[${i}].text)" class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:bg-white/[0.10]">Copy</button>
+          </div>
+          <p class="mt-2 text-sm leading-relaxed text-zinc-100">${escapeHtml(h.text)}</p>
+        </div>
+      `).join('');
+
+      // Carousel
+      renderSlide();
+
+      // Caption
+      document.getElementById('caption-text').textContent = currentOutput.caption;
+
+      switchTab(activeTab);
+    }
+
+    function renderSlide() {
+      if (!currentOutput) return;
+      const slides = currentOutput.slides;
+      const slide = slides[currentSlideIdx];
+      document.getElementById('slide-badge').textContent = `Slide ${currentSlideIdx + 1} / ${slides.length}`;
+      document.getElementById('slide-title').textContent = slide.title;
+      document.getElementById('slide-body').textContent = slide.body;
+      document.getElementById('slide-dots').innerHTML = slides.map((_, idx) =>
+        `<span class="h-1.5 rounded-full transition-all ${idx === currentSlideIdx ? 'w-5 bg-indigo-400' : 'w-1.5 bg-white/20'}"></span>`
+      ).join('');
+    }
+
+    function nextSlide() {
+      if (!currentOutput) return;
+      currentSlideIdx = (currentSlideIdx + 1) % currentOutput.slides.length;
+      renderSlide();
+    }
+
+    function prevSlide() {
+      if (!currentOutput) return;
+      currentSlideIdx = (currentSlideIdx - 1 + currentOutput.slides.length) % currentOutput.slides.length;
+      renderSlide();
+    }
+
+    function copyCurrentSlide() {
+      if (!currentOutput) return;
+      const s = currentOutput.slides[currentSlideIdx];
+      copyText(`${s.title}\n\n${s.body}`);
+    }
+
+    function copyCaption() {
+      if (!currentOutput) return;
+      copyText(currentOutput.caption);
+    }
+
+    function copyText(text) {
+      navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard.'));
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-4');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0', 'translate-y-4'), 2600);
+    }
+
+    // =========================================================
+    // 6. INTERACTIVE 3D WEBGL HERO (THREE.JS)
+    // =========================================================
+    (function init3DHero() {
+      const canvas = document.getElementById('hero-canvas');
+      if (!canvas || !window.THREE) return;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / canvas.clientHeight, 0.1, 100);
+      camera.position.z = 5.2;
+
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+
+      // Lighting
+      scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+      const indigoLight = new THREE.PointLight(0x6366f1, 4.5, 20);
+      indigoLight.position.set(4, 3, 4);
+      scene.add(indigoLight);
+
+      const cyanLight = new THREE.PointLight(0x38bdf8, 4, 20);
+      cyanLight.position.set(-4, -3, 3);
+      scene.add(cyanLight);
+
+      // Sculptural Torus Knot
+      const group = new THREE.Group();
+      const knotGeo = new THREE.TorusKnotGeometry(1.15, 0.34, 180, 32);
+      const knotMat = new THREE.MeshPhysicalMaterial({
+        color: 0x1e2235,
+        metalness: 0.78,
+        roughness: 0.18,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.12
+      });
+      const knot = new THREE.Mesh(knotGeo, knotMat);
+      group.add(knot);
+
+      // Subtle Orbiting Wireframe Ring
+      const ringGeo = new THREE.TorusGeometry(2.0, 0.012, 12, 100);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x6366f1, transparent: true, opacity: 0.35 });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2.6;
+      group.add(ring);
+
+      // Ambient Particles
+      const pCount = 90;
+      const pPos = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount * 3; i++) pPos[i] = (Math.random() - 0.5) * 7.5;
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      const pMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.035, transparent: true, opacity: 0.55 });
+      const particles = new THREE.Points(pGeo, pMat);
+      scene.add(particles);
+
+      scene.add(group);
+
+      let targetX = 0, targetY = 0;
+      const handleMove = (clientX, clientY) => {
+        const rect = canvas.getBoundingClientRect();
+        targetX = ((clientX - rect.left) / rect.width - 0.5) * 1.1;
+        targetY = ((clientY - rect.top) / rect.height - 0.5) * 1.1;
+      };
+      canvas.addEventListener('pointermove', e => handleMove(e.clientX, e.clientY));
+
+      function resize() {
+        const w = canvas.parentElement.clientWidth;
+        const h = canvas.parentElement.clientHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      }
+      window.addEventListener('resize', resize);
+
+      function animate() {
+        requestAnimationFrame(animate);
+        knot.rotation.x += 0.004;
+        knot.rotation.y += 0.006;
+        ring.rotation.z -= 0.003;
+        particles.rotation.y += 0.0012;
+        group.rotation.y += (targetX - group.rotation.y) * 0.05;
+        group.rotation.x += (targetY - group.rotation.x) * 0.05;
+        renderer.render(scene, camera);
+      }
+      animate();
+    })();
+  </script>
+  <script>
+  const SUPABASE_URL = 'https://ipwfetthikvwnxttppgf.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_imj7ilAGw6ydwkz1oA549w_-MFbI_44';
+  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  console.log('Supabase connected:', supabaseClient);
+</script>
+</body>
+</html>
