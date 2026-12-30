@@ -864,12 +864,48 @@
       animate();
     })();
   </script>
-  <script>
+ <script>
   const SUPABASE_URL = 'https://ipwfetthikvwnxttppgf.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_imj7ilAGw6ydwkz1oA549w_-MFbI_44';
   const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  console.log('Supabase connected:', supabaseClient);
+  document.querySelectorAll('button, a').forEach((el) => {
+    const label = el.textContent.trim().toLowerCase();
+
+    if (label === 'sign in') {
+      el.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const email = prompt('Enter your email:');
+        if (!email) return;
+        const password = prompt('Enter your password:');
+        if (!password) return;
+
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) {
+          alert('Sign In Error: ' + error.message);
+        } else {
+          alert('Signed in as ' + data.user.email);
+        }
+      });
+    }
+
+    if (label === 'create account') {
+      el.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const email = prompt('Enter your email to sign up:');
+        if (!email) return;
+        const password = prompt('Create a password (at least 6 characters):');
+        if (!password) return;
+
+        const { data, error } = await supabaseClient.auth.signUp({ email, password });
+        if (error) {
+          alert('Sign Up Error: ' + error.message);
+        } else {
+          alert('Account created! Check your email to confirm, or sign in.');
+        }
+      });
+    }
+  });
 </script>
 </body>
 </html>
