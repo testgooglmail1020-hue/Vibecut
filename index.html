@@ -82,7 +82,6 @@
       display: block;
     }
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="font-sans selection:bg-indigo-500/30 selection:text-white">
   <div class="ambient-glow"></div>
@@ -425,14 +424,19 @@
 
       try {
         if (authMode === 'signup') {
-          const { data, error } = await sb.auth.signUp({ email, password });
+          const redirectUrl = window.location.origin + window.location.pathname;
+          const { data, error } = await sb.auth.signUp({
+            email,
+            password,
+            options: { emailRedirectTo: redirectUrl }
+          });
           if (error) {
             showAuthMessage(error.message, true);
           } else if (data.session) {
             closeAuthModal();
             showToast('Account created and signed in.');
           } else {
-            showAuthMessage('Account created! Check your email to confirm, or disable "Confirm email" in Supabase Auth settings.', false);
+            showAuthMessage('Account created! Please check your email inbox and click the verification link to sign in.', false);
           }
         } else {
           const { error } = await sb.auth.signInWithPassword({ email, password });
@@ -484,8 +488,20 @@
       }
     }
 
-    sb.auth.onAuthStateChange((_event, session) => {
+    // Check existing session on load (handles email verification redirect)
+    sb.auth.getSession().then(({ data: { session } }) => {
       syncAuthUI(session ? session.user : null);
+      if (session && (window.location.hash.includes('access_token') || window.location.search.includes('code='))) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        showToast('Email verified! You are now signed in.');
+      }
+    });
+
+    sb.auth.onAuthStateChange((event, session) => {
+      syncAuthUI(session ? session.user : null);
+      if (event === 'SIGNED_IN') {
+        closeAuthModal();
+      }
     });
 
     // =========================================================
@@ -864,90 +880,5 @@
       animate();
     })();
   </script>
- <script>
-  const SUPABASE_URL = 'https://ipwfetthikvwnxttppgf.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_imj7ilAGw6ydwkz1oA549w_-MFbI_44';
-  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-  function updateAuthUI(user) {
-    document.querySelectorAll('button, a').forEach((el) => {
-      const label = el.textContent.trim().toLowerCase();
-
-      if (user) {
-        // Logged-in state: change "Sign In" to "Sign Out" and hide "Create Account"
-        if (label === 'sign in' || el.dataset.authRole === 'signin') {
-          el.dataset.authRole = 'signin';
-          el.textContent = 'Sign Out (' + user.email.split('@')[0] + ')';
-        }
-        if (label === 'create account' || el.dataset.authRole === 'signup') {
-          el.dataset.authRole = 'signup';
-          el.style.display = 'none';
-        }
-      } else {
-        // Logged-out state: restore original buttons
-        if (el.dataset.authRole === 'signin') {
-          el.textContent = 'Sign In';
-        }
-        if (el.dataset.authRole === 'signup') {
-          el.style.display = '';
-        }
-      }
-    });
-  }
-
-  // Automatically detect login when returning from the email verification link
-  supabaseClient.auth.onAuthStateChange((event, session) => {
-    updateAuthUI(session ? session.user : null);
-  });
-
-  // Wire up Sign In / Sign Out and Create Account buttons
-  document.querySelectorAll('button, a').forEach((el) => {
-    const label = el.textContent.trim().toLowerCase();
-
-    if (label === 'sign in') {
-      el.dataset.authRole = 'signin';
-      el.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const { data: { session } } = await supabaseClient.auth.getSession();
-
-        if (session) {
-          await supabaseClient.auth.signOut();
-          alert('You have been signed out.');
-          return;
-        }
-
-        const email = prompt('Enter your email:');
-        if (!email) return;
-        const password = prompt('Enter your password:');
-        if (!password) return;
-
-        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-        if (error) {
-          alert(error.message);
-        }
-      });
-    }
-
-    if (label === 'create account') {
-      el.dataset.authRole = 'signup';
-      el.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const email = prompt('Enter your email:');
-        if (!email) return;
-        const password = prompt('Create a password (min 6 characters):');
-        if (!password) return;
-
-        const { data, error } = await supabaseClient.auth.signUp({ email, password });
-        if (error) {
-          alert(error.message);
-        } else if (data.session) {
-          alert('Account created! You are now signed in.');
-        } else {
-          alert('Account created! Please check your email to verify your account.');
-        }
-      });
-    }
-  });
-</script>
 </body>
 </html>
