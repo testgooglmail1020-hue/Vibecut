@@ -869,39 +869,81 @@
   const SUPABASE_KEY = 'sb_publishable_imj7ilAGw6ydwkz1oA549w_-MFbI_44';
   const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
+  function updateAuthUI(user) {
+    document.querySelectorAll('button, a').forEach((el) => {
+      const label = el.textContent.trim().toLowerCase();
+
+      if (user) {
+        // Logged-in state: change "Sign In" to "Sign Out" and hide "Create Account"
+        if (label === 'sign in' || el.dataset.authRole === 'signin') {
+          el.dataset.authRole = 'signin';
+          el.textContent = 'Sign Out (' + user.email.split('@')[0] + ')';
+        }
+        if (label === 'create account' || el.dataset.authRole === 'signup') {
+          el.dataset.authRole = 'signup';
+          el.style.display = 'none';
+        }
+      } else {
+        // Logged-out state: restore original buttons
+        if (el.dataset.authRole === 'signin') {
+          el.textContent = 'Sign In';
+        }
+        if (el.dataset.authRole === 'signup') {
+          el.style.display = '';
+        }
+      }
+    });
+  }
+
+  // Automatically detect login when returning from the email verification link
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    updateAuthUI(session ? session.user : null);
+  });
+
+  // Wire up Sign In / Sign Out and Create Account buttons
   document.querySelectorAll('button, a').forEach((el) => {
     const label = el.textContent.trim().toLowerCase();
 
     if (label === 'sign in') {
+      el.dataset.authRole = 'signin';
       el.addEventListener('click', async (e) => {
         e.preventDefault();
+        const { data: { session } } = await supabaseClient.auth.getSession();
+
+        if (session) {
+          await supabaseClient.auth.signOut();
+          alert('You have been signed out.');
+          return;
+        }
+
         const email = prompt('Enter your email:');
         if (!email) return;
         const password = prompt('Enter your password:');
         if (!password) return;
 
-        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
         if (error) {
-          alert('Sign In Error: ' + error.message);
-        } else {
-          alert('Signed in as ' + data.user.email);
+          alert(error.message);
         }
       });
     }
 
     if (label === 'create account') {
+      el.dataset.authRole = 'signup';
       el.addEventListener('click', async (e) => {
         e.preventDefault();
-        const email = prompt('Enter your email to sign up:');
+        const email = prompt('Enter your email:');
         if (!email) return;
-        const password = prompt('Create a password (at least 6 characters):');
+        const password = prompt('Create a password (min 6 characters):');
         if (!password) return;
 
         const { data, error } = await supabaseClient.auth.signUp({ email, password });
         if (error) {
-          alert('Sign Up Error: ' + error.message);
+          alert(error.message);
+        } else if (data.session) {
+          alert('Account created! You are now signed in.');
         } else {
-          alert('Account created! Check your email to confirm, or sign in.');
+          alert('Account created! Please check your email to verify your account.');
         }
       });
     }
