@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VibeCut — AI Content Repurposing Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            obsidian: '#06070B',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: #06070B;
+      color: #F4F4F6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .ambient-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(600px circle at 15% 10%, rgba(99, 102, 241, 0.14), transparent 60%),
+        radial-gradient(500px circle at 85% 20%, rgba(56, 189, 248, 0.10), transparent 60%),
+        radial-gradient(700px circle at 50% 90%, rgba(99, 102, 241, 0.08), transparent 65%);
+    }
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.65);
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+    }
+    .glass-card:hover {
+      background: rgba(255, 255, 255, 0.045);
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #6366F1 0%, #38BDF8 100%);
+      color: #FFFFFF;
+      box-shadow: 0 8px 24px -6px rgba(99, 102, 241, 0.55);
+      transition: opacity 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    }
+    .btn-primary:hover {
+      opacity: 0.94;
+      box-shadow: 0 12px 30px -6px rgba(56, 189, 248, 0.55);
+    }
+    .btn-primary:active { transform: scale(0.98); }
+    .tab-active {
+      background: rgba(255, 255, 255, 0.10);
+      color: #FFFFFF;
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+    #hero-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+  </style>
+</head>
+<body class="font-sans selection:bg-indigo-500/30 selection:text-white">
+  <div class="ambient-glow"></div>
+
+  <!-- Navigation -->
+  <header class="sticky top-0 z-40 border-b border-white/[0.06] bg-[#06070B]/75 backdrop-blur-xl">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
+      <a href="#" class="flex items-center gap-2.5">
+        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-400 font-display text-sm font-extrabold text-white shadow-lg shadow-indigo-500/30">V</span>
+        <span class="font-display text-lg font-bold tracking-tight text-white">VibeCut</span>
+      </a>
+
+      <nav class="hidden items-center gap-7 text-sm text-zinc-400 md:flex">
+        <a href="#studio" class="transition hover:text-white">Studio</a>
+        <a href="#features" class="transition hover:text-white">Workflow</a>
+      </nav>
+
+      <div class="flex items-center gap-2.5">
+        <button id="library-btn" onclick="openLibrary()" class="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08] sm:text-sm">
+          <span>Library</span>
+          <span id="library-count" class="rounded-full bg-indigo-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-300">0</span>
+        </button>
+
+        <div id="user-pill" class="hidden items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5">
+          <span id="user-email-display" class="max-w-[110px] truncate text-xs text-zinc-300 sm:max-w-[170px]"></span>
+          <button onclick="handleSignOut()" class="text-xs font-medium text-zinc-400 transition hover:text-white">Sign out</button>
+        </div>
+
+        <button id="auth-open-btn" onclick="openAuthModal('signin')" class="rounded-lg border border-white/12 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/[0.10] sm:text-sm">
+          Sign In
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="relative z-10">
+    <!-- Hero Section with Interactive 3D WebGL Sculpture -->
+    <section class="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 lg:pt-20 lg:pb-24">
+      <div class="grid items-center gap-10 lg:grid-cols-12">
+        <div class="lg:col-span-7">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1 text-xs font-medium text-zinc-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>
+            AI Content Repurposing Engine
+          </div>
+
+          <h1 class="font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl lg:text-6xl lg:leading-[1.08]">
+            Turn raw ideas into
+            <span class="bg-gradient-to-r from-indigo-400 via-sky-300 to-indigo-300 bg-clip-text text-transparent">publish-ready</span>
+            content.
+          </h1>
+
+          <p class="mt-5 max-w-xl text-base leading-relaxed text-zinc-400 sm:text-lg">
+            Paste a transcript, rough notes, or article draft. VibeCut distills it into high-retention hooks, structured carousel slides, and polished social captions in seconds.
+          </p>
+
+          <div class="mt-8 flex flex-wrap items-center gap-3.5">
+            <a href="#studio" class="btn-primary inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold">
+              Open Studio
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+            </a>
+            <button onclick="openAuthModal('signup')" id="hero-signup-btn" class="rounded-xl border border-white/12 bg-white/[0.03] px-5 py-3 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.08]">
+              Create Account
+            </button>
+          </div>
+        </div>
+
+        <!-- 3D WebGL Canvas Container -->
+        <div class="lg:col-span-5">
+          <div class="glass-panel relative h-[300px] w-full overflow-hidden rounded-3xl sm:h-[360px]">
+            <canvas id="hero-canvas"></canvas>
+            <div class="pointer-events-none absolute right-4 bottom-4 rounded-full border border-white/10 bg-[#06070B]/70 px-3 py-1 text-[11px] font-medium text-zinc-400 backdrop-blur-md">
+              Interactive 3D · Drag or Hover
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Studio Workspace -->
+    <section id="studio" class="mx-auto max-w-6xl px-4 pb-20 sm:px-6">
+      <div class="glass-panel rounded-3xl p-5 sm:p-8">
+        <div class="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-6 sm:flex-row sm:items-center">
+          <div>
+            <h2 class="font-display text-xl font-bold text-white sm:text-2xl">Content Studio</h2>
+            <p class="mt-1 text-sm text-zinc-400">Transform one source into multi-platform assets.</p>
+          </div>
+
+          <!-- Tone Selector -->
+          <div class="inline-flex rounded-xl border border-white/10 bg-white/[0.03] p-1">
+            <button type="button" data-tone="Editorial" onclick="setTone('Editorial')" class="tone-btn tab-active rounded-lg border border-transparent px-3.5 py-1.5 text-xs font-medium transition">Editorial</button>
+            <button type="button" data-tone="Analytical" onclick="setTone('Analytical')" class="tone-btn rounded-lg border border-transparent px-3.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-white">Analytical</button>
+            <button type="button" data-tone="Conversational" onclick="setTone('Conversational')" class="tone-btn rounded-lg border border-transparent px-3.5 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-white">Conversational</button>
+          </div>
+        </div>
+
+        <div class="mt-6 grid gap-6 lg:grid-cols-12">
+          <!-- Input Column -->
+          <div class="flex flex-col lg:col-span-5">
+            <div class="mb-2.5 flex flex-wrap items-center gap-2">
+              <span class="text-xs font-medium text-zinc-400">Examples:</span>
+              <button type="button" onclick="loadSample('launch')" class="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-white/[0.08]">Product Launch</button>
+              <button type="button" onclick="loadSample('founder')" class="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-white/[0.08]">Founder Note</button>
+              <button type="button" onclick="loadSample('tech')" class="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-300 transition hover:bg-white/[0.08]">Tech Breakdown</button>
+            </div>
+
+            <textarea
+              id="source-input"
+              rows="8"
+              placeholder="Paste a rough idea, meeting note, video transcript, or blog paragraph here..."
+              class="w-full flex-1 resize-none rounded-2xl border border-white/10 bg-white/[0.025] p-4 text-sm leading-relaxed text-zinc-100 placeholder-zinc-500 outline-none transition focus:border-indigo-400/60 focus:bg-white/[0.04]"
+            ></textarea>
+
+            <div class="mt-4 flex items-center justify-between gap-3">
+              <span id="char-count" class="text-xs text-zinc-500">0 characters</span>
+              <button id="generate-btn" onclick="generateContent()" class="btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold">
+                <span id="generate-btn-text">Generate Assets</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Output Column -->
+          <div class="flex flex-col rounded-2xl border border-white/[0.07] bg-[#090B12]/80 p-4 sm:p-5 lg:col-span-7">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+              <div class="inline-flex gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+                <button onclick="switchTab('hooks')" data-tab="hooks" class="out-tab tab-active rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium transition">Hooks</button>
+                <button onclick="switchTab('carousel')" data-tab="carousel" class="out-tab rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-white">Carousel</button>
+                <button onclick="switchTab('caption')" data-tab="caption" class="out-tab rounded-lg border border-transparent px-3 py-1.5 text-xs font-medium text-zinc-400 transition hover:text-white">Caption</button>
+              </div>
+
+              <button id="save-btn" onclick="saveCurrentOutput()" disabled class="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.10] disabled:cursor-not-allowed disabled:opacity-40">
+                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                Save to Library
+              </button>
+            </div>
+
+            <!-- Empty State -->
+            <div id="output-empty" class="flex flex-1 flex-col items-center justify-center py-14 text-center">
+              <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] text-indigo-300">
+                <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+              </div>
+              <p class="text-sm font-medium text-zinc-200">Ready when you are</p>
+              <p class="mt-1 max-w-xs text-xs text-zinc-500">Pick an example or paste your notes on the left, then click Generate Assets.</p>
+            </div>
+
+            <!-- Hooks Tab -->
+            <div id="panel-hooks" class="mt-4 hidden space-y-3"></div>
+
+            <!-- Carousel Tab -->
+            <div id="panel-carousel" class="mt-4 hidden">
+              <div class="glass-card relative min-h-[210px] rounded-2xl p-6">
+                <div class="flex items-center justify-between text-xs text-zinc-400">
+                  <span id="slide-badge" class="rounded-full bg-indigo-500/15 px-2.5 py-0.5 font-semibold text-indigo-300">Slide 1 / 5</span>
+                  <button onclick="copyCurrentSlide()" class="text-zinc-400 transition hover:text-white">Copy slide</button>
+                </div>
+                <h3 id="slide-title" class="mt-4 font-display text-xl font-bold text-white"></h3>
+                <p id="slide-body" class="mt-2.5 text-sm leading-relaxed text-zinc-300"></p>
+              </div>
+              <div class="mt-4 flex items-center justify-between">
+                <button onclick="prevSlide()" class="rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]">Previous</button>
+                <div id="slide-dots" class="flex gap-1.5"></div>
+                <button onclick="nextSlide()" class="rounded-lg border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.08]">Next</button>
+              </div>
+            </div>
+
+            <!-- Caption Tab -->
+            <div id="panel-caption" class="mt-4 hidden">
+              <div class="glass-card rounded-2xl p-5">
+                <div class="mb-3 flex items-center justify-between">
+                  <span class="text-xs font-medium text-zinc-400">Publish-ready caption</span>
+                  <button onclick="copyCaption()" class="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.10]">Copy caption</button>
+                </div>
+                <p id="caption-text" class="whitespace-pre-line text-sm leading-relaxed text-zinc-200"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Section -->
+    <section id="features" class="mx-auto max-w-6xl px-4 pb-24 sm:px-6">
+      <div class="grid gap-5 md:grid-cols-3">
+        <div class="glass-card rounded-2xl p-6">
+          <p class="text-xs font-semibold tracking-wider text-indigo-400 uppercase">01 · Structure</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-white">Multi-Format Output</h3>
+          <p class="mt-2 text-sm leading-relaxed text-zinc-400">Every source transforms into three hook angles, a five-slide carousel narrative, and a social caption in one pass.</p>
+        </div>
+        <div class="glass-card rounded-2xl p-6">
+          <p class="text-xs font-semibold tracking-wider text-sky-400 uppercase">02 · Voice Control</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-white">Precision Tone Modes</h3>
+          <p class="mt-2 text-sm leading-relaxed text-zinc-400">Switch cleanly between Editorial, Analytical, and Conversational framing without rewriting your draft from scratch.</p>
+        </div>
+        <div class="glass-card rounded-2xl p-6">
+          <p class="text-xs font-semibold tracking-wider text-indigo-300 uppercase">03 · Cloud Sync</p>
+          <h3 class="mt-2 font-display text-lg font-bold text-white">Personal Content Library</h3>
+          <p class="mt-2 text-sm leading-relaxed text-zinc-400">Sign in to archive your best drafts, reopen past generations on any device, and keep your publishing queue organized.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="relative z-10 border-t border-white/[0.06] py-8 text-center text-xs text-zinc-500">
+    © 2026 VibeCut Studio. All rights reserved.
+  </footer>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+    <div class="glass-panel relative w-full max-w-md rounded-3xl p-6 sm:p-8">
+      <button onclick="closeAuthModal()" class="absolute top-5 right-5 rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+
+      <h3 id="auth-title" class="font-display text-2xl font-bold text-white">Sign in to VibeCut</h3>
+      <p id="auth-subtitle" class="mt-1.5 text-sm text-zinc-400">Access your saved content library across devices.</p>
+
+      <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="mt-6 space-y-4">
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-zinc-300">Email address</label>
+          <input id="auth-email" type="email" required placeholder="you@company.com" class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-indigo-400" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-xs font-medium text-zinc-300">Password</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="At least 6 characters" class="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-white placeholder-zinc-500 outline-none transition focus:border-indigo-400" />
+        </div>
+
+        <p id="auth-message" class="hidden rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"></p>
+
+        <button id="auth-submit-btn" type="submit" class="btn-primary w-full rounded-xl py-2.5 text-sm font-semibold">
+          Sign In
+        </button>
+      </form>
+
+      <div class="mt-5 text-center text-xs text-zinc-400">
+        <span id="auth-switch-label">New to VibeCut?</span>
+        <button type="button" onclick="toggleAuthMode()" id="auth-switch-btn" class="ml-1 font-semibold text-indigo-300 hover:text-indigo-200">Create an account</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Saved Library Drawer -->
+  <div id="library-drawer" class="fixed inset-0 z-50 hidden justify-end bg-black/70 backdrop-blur-sm">
+    <div class="flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#090B12] p-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/[0.08] pb-4">
+        <div>
+          <h3 class="font-display text-lg font-bold text-white">Saved Library</h3>
+          <p class="text-xs text-zinc-400">Click any item to load it back into the Studio.</p>
+        </div>
+        <button onclick="closeLibrary()" class="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L1
